@@ -1,4 +1,5 @@
-"""Almacenamiento local en disco: data/videos/<id>.mp4, data/frames/<id>/frame_XX.jpg
+"""Almacenamiento local en disco: data/videos/<id>.mp4, data/frames/<id>/frame_XX.jpg,
+data/overlays/<id>/<overlay_id>.<ext> (videos superpuestos del editor)
 y data/renders/<id>_<formato>_<encaje>_<sufijo>.mp4."""
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ def ensure_dirs() -> None:
     settings.videos_dir.mkdir(parents=True, exist_ok=True)
     settings.frames_dir.mkdir(parents=True, exist_ok=True)
     settings.renders_dir.mkdir(parents=True, exist_ok=True)
+    settings.overlays_dir.mkdir(parents=True, exist_ok=True)
 
 
 RENDER_TTL_S = 60 * 60  # los renders se borran tras 1 hora (ya se descargaron)
@@ -57,8 +59,37 @@ def video_path(video_id: str) -> Path:
     return settings.videos_dir / f"{video_id}.mp4"
 
 
+def project_meta_path(video_id: str) -> Path:
+    """Proyectos "desde cero": {"kind": "color"|"image", "image": "<archivo>"} junto al video base."""
+    return settings.videos_dir / f"{video_id}.project.json"
+
+
+def project_image_path(video_id: str, ext: str) -> Path:
+    return settings.videos_dir / f"{video_id}_src{ext}"
+
+
 def frames_path(video_id: str) -> Path:
     return settings.frames_dir / video_id
+
+
+OVERLAY_EXTS = (".mp4", ".webm", ".mov")
+
+
+def overlay_path(video_id: str, overlay_id: str, ext: str) -> Path:
+    folder = settings.overlays_dir / video_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{overlay_id}{ext}"
+
+
+def find_overlay(video_id: str, overlay_id: str) -> Path | None:
+    """Ruta del video superpuesto, o None si no existe (o los ids no son válidos)."""
+    if not (is_valid_id(video_id) and is_valid_id(overlay_id)):
+        return None
+    for ext in OVERLAY_EXTS:
+        p = settings.overlays_dir / video_id / f"{overlay_id}{ext}"
+        if p.exists():
+            return p
+    return None
 
 
 def list_frames(video_id: str) -> list[Path]:
@@ -82,6 +113,10 @@ async def save_upload(file: UploadFile, dest: Path) -> int:
 
 def delete_video(video_id: str) -> None:
     video_path(video_id).unlink(missing_ok=True)
+    project_meta_path(video_id).unlink(missing_ok=True)
+    for p in settings.videos_dir.glob(f"{video_id}_src.*"):
+        p.unlink(missing_ok=True)
     shutil.rmtree(frames_path(video_id), ignore_errors=True)
+    shutil.rmtree(settings.overlays_dir / video_id, ignore_errors=True)
     for p in settings.renders_dir.glob(f"{video_id}_*.mp4"):
         p.unlink(missing_ok=True)

@@ -72,6 +72,28 @@
             <p id="upload-filename" class="dropzone__sub max-w-full truncate"></p>
           </div>
         </div>
+
+        <!-- Crear un meme desde cero en el editor -->
+        <div class="scratch" role="group" aria-labelledby="scratch-title">
+          <p id="scratch-title" class="scratch__title"><span>o crea un meme desde cero en el editor</span></p>
+          <div class="scratch__options">
+            <button class="scratch__btn" type="button" data-base="black">
+              <span class="scratch__swatch scratch__swatch--black" aria-hidden="true"></span>
+              <span class="scratch__label">Lienzo negro</span>
+            </button>
+            <button class="scratch__btn" type="button" data-base="white">
+              <span class="scratch__swatch scratch__swatch--white" aria-hidden="true"></span>
+              <span class="scratch__label">Lienzo blanco</span>
+            </button>
+            <button class="scratch__btn" type="button" data-base="file">
+              <span class="scratch__swatch scratch__swatch--file" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m3 15 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>
+              </span>
+              <span class="scratch__label">Mi clip o imagen</span>
+            </button>
+          </div>
+          <input id="scratch-input" type="file" accept=".mp4,video/mp4,image/png,image/jpeg,image/webp,image/gif" class="sr-only" tabindex="-1" aria-hidden="true" />
+        </div>
       </section>
 
       <!-- ===== Vista 2: con video ===== -->
@@ -156,6 +178,8 @@
           <button id="ed-redo" class="ed-icon-btn" type="button" title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
           <span class="ed-sep" aria-hidden="true"></span>
           <button id="ed-add-text" class="btn-ghost" type="button" title="Añadir una capa de texto" aria-label="Añadir texto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="ed-btn-label">Texto</span></button>
+          <button id="ed-add-overlay" class="btn-ghost" type="button" title="Superponer una imagen (PNG, JPG, WebP, GIF) o un video (MP4, WebM, MOV)" aria-label="Añadir superposición"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="13" height="13" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V8"/><path d="m3 13 3.5-3.5L10 13"/></svg><span class="ed-btn-label">Superposición</span></button>
+          <input id="ed-overlay-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" class="sr-only" tabindex="-1" aria-hidden="true" />
           <button id="ed-safe" class="btn-ghost" type="button" aria-pressed="false" aria-label="Zona segura TikTok" title="Sombrea las zonas que tapa la interfaz de TikTok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M6 6.5h12M6 16h12M15 9v4"/></svg><span class="ed-btn-label">Zona segura TikTok</span></button>
           <div id="ed-format" class="chips chips--wrap ed-seg" role="radiogroup" aria-label="Formato"></div>
         </div>
@@ -177,7 +201,12 @@
               <svg id="ed-play-icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
               <svg id="ed-play-icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>
             </button>
-            <label class="ed-zoom" for="ed-zoom">
+            <label id="ed-duration-field" class="ed-duration" for="ed-duration" hidden>
+              <span>Duración</span>
+              <input id="ed-duration" class="input ed-num" type="number" min="1" max="60" step="0.5" inputmode="decimal" />
+              <span>s</span>
+            </label>
+            <label id="ed-zoom-field" class="ed-zoom" for="ed-zoom">
               <span class="ed-zoom__label">Zoom del video</span>
               <input id="ed-zoom" class="range" type="range" min="10" max="500" step="1" />
               <output id="ed-zoom-value" for="ed-zoom">100%</output>
@@ -185,7 +214,19 @@
             <button id="ed-center-video" class="btn-ghost" type="button" title="Volver a centrar el video y quitar el zoom">Centrar</button>
             <div id="ed-bgmode" class="chips chips--wrap ed-seg" role="radiogroup" aria-label="Relleno de las zonas vacías"></div>
           </div>
-          <p class="hint ed-hint">Arrastra el video para moverlo · rueda o pellizco para zoom · doble clic en un texto para editarlo</p>
+          <!-- Línea de tiempo: cuándo aparece cada capa (Fase 2) -->
+          <div id="ed-timeline" class="ed-tl" aria-label="Línea de tiempo">
+            <div class="ed-tl__head">
+              <span class="ed-tl__title">Línea de tiempo</span>
+              <span id="ed-time" class="ed-tl__time">0:00.0 / 0:00.0</span>
+            </div>
+            <div id="ed-tl-body" class="ed-tl__body">
+              <div id="ed-tl-ruler" class="ed-tl__ruler" role="slider" tabindex="0" aria-label="Posición del video" aria-valuemin="0"></div>
+              <div id="ed-tl-tracks" class="ed-tl__tracks"></div>
+              <div id="ed-tl-playhead" class="ed-tl__playhead" aria-hidden="true"></div>
+            </div>
+          </div>
+          <p id="ed-hint" class="hint ed-hint">Arrastra el video para moverlo · rueda o pellizco para zoom · doble clic en un texto para editarlo · arrastra las barras para cambiar cuándo sale cada capa</p>
         </section>
 
         <!-- Panel lateral (hoja inferior en móvil) -->
@@ -203,6 +244,27 @@
             <section class="ed-section">
               <h3 class="ed-section__title">Capas</h3>
               <ul id="ed-layers" class="ed-layers" aria-label="Capas (la de arriba se dibuja encima)"></ul>
+            </section>
+
+            <section id="ed-timing" class="ed-section" hidden>
+              <h3 class="ed-section__title">Tiempo</h3>
+              <div class="ed-fields">
+                <div class="ed-field">
+                  <label class="ed-label" for="ed-start">Aparece (s)</label>
+                  <div class="ed-row">
+                    <input id="ed-start" class="input ed-num" type="number" min="0" step="0.1" inputmode="decimal" />
+                    <button id="ed-start-here" class="btn-ghost ed-here" type="button" title="Usar la posición actual del video ( [ )">Aquí</button>
+                  </div>
+                </div>
+                <div class="ed-field">
+                  <label class="ed-label" for="ed-end">Desaparece (s)</label>
+                  <div class="ed-row">
+                    <input id="ed-end" class="input ed-num" type="number" min="0" step="0.1" inputmode="decimal" />
+                    <button id="ed-end-here" class="btn-ghost ed-here" type="button" title="Usar la posición actual del video ( ] )">Aquí</button>
+                  </div>
+                </div>
+                <button id="ed-full-time" class="btn-ghost" type="button" title="La capa se ve durante todo el video">Todo el video</button>
+              </div>
             </section>
 
             <section class="ed-section">

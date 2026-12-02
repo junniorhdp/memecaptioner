@@ -57,5 +57,9 @@ class Settings:
     def renders_dir(self) -> Path:
         return self.data_dir / "renders"
 
+    @property
+    def overlays_dir(self) -> Path:
+        return self.data_dir / "overlays"
+
 
 settings = Settings()

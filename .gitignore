@@ -15,3 +15,7 @@ PROMPT_CLAUDE_CODE.md
 # Videos renderizados para TikTok/IG
 data/renders/*
 !data/renders/.gitkeep
+
+# Videos superpuestos del editor
+data/overlays/*
+!data/overlays/.gitkeep

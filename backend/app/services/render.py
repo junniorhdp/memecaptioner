@@ -4,8 +4,11 @@ Composición (de abajo arriba), todo al tamaño final del formato (W x H):
   1. Fondo: el mismo video cubriendo el lienzo y desenfocado ("blur"), o negro ("black").
   2. El video escalado y colocado según el editor: su centro en (video.x, video.y) y su
      tamaño = encaje "contain" del video en el lienzo x video.scale.
-  3. Las capas (PNG transparentes de W x H) en orden. Si una capa tiene start/end, solo
-     se muestra en ese intervalo: overlay con enable='between(t,start,end)' (Fase 2).
+  3. Las capas en orden. Si una capa tiene start/end, solo se muestra en ese intervalo:
+     overlay con enable='between(t,start,end)'. Cada capa es:
+     - un PNG transparente de W x H (textos, franjas e imágenes, rasterizados en el editor), o
+     - un video superpuesto: escalado, rotado sobre su centro, con opacidad, en bucle
+       (-stream_loop -1) y desplazado para que su segundo 0 coincida con el inicio de la capa.
 
 FFmpeg corre como subproceso vigilado desde el event loop: si el cliente cancela la
 petición (se desconecta) o se supera el timeout, el proceso se mata al momento.
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import struct
 import subprocess
 import tempfile
@@ -29,7 +33,7 @@ FORMATS: dict[str, tuple[int, int]] = {
     "4x5": (1080, 1350),
     "1x1": (1080, 1080),
 }
-BACKGROUNDS = ("blur", "black")
+BACKGROUNDS = ("blur", "black", "white")
 MAX_LAYERS = 20
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -54,6 +58,14 @@ class LayerInput:
     path: Path
     start: float | None = None
     end: float | None = None
+    kind: str = "png"          # "png" | "video"
+    # Solo para kind="video": centro y tamaño en px del lienzo, grados (horario) y opacidad.
+    x: float = 0
+    y: float = 0
+    width: float = 0
+    height: float = 0
+    rotation: float = 0
+    opacity: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -124,7 +136,8 @@ def _enable(layer: LayerInput) -> str:
 
 
 def build_filter(
-    fmt: str, background: str, src: SourceInfo, video: VideoTransform, layers: list[LayerInput]
+    fmt: str, background: str, src: SourceInfo, video: VideoTransform, layers: list[LayerInput],
+    show_video: bool = True,
 ) -> str:
     """Grafo de -filter_complex. Entrada 0 = video; entradas 1..N = capas PNG. Salida [out]."""
     w, h = FORMATS[fmt]
@@ -141,19 +154,47 @@ def build_filter(
             f"boxblur=10:2,scale={w}:{h},setsar=1[bg]"
         )
     else:
-        parts.append(f"[bgsrc]scale={w}:{h},setsar=1,drawbox=c=black:t=fill[bg]")
-    parts.append(f"[fgsrc]scale={vw}:{vh},setsar=1[fg]")
-    parts.append(f"[bg][fg]overlay=x={vx}:y={vy}[v0]")
+        parts.append(f"[bgsrc]scale={w}:{h},setsar=1,drawbox=c={background}:t=fill[bg]")
+    if show_video:
+        parts.append(f"[fgsrc]scale={vw}:{vh},setsar=1[fg]")
+        parts.append(f"[bg][fg]overlay=x={vx}:y={vy}[v0]")
+    else:
+        # Lienzo de color liso: el video base solo marca la duración.
+        parts.append("[fgsrc]nullsink")
+        parts.append("[bg]null[v0]")
 
     for i, layer in enumerate(layers, start=1):
-        parts.append(f"[v{i - 1}][{i}:v]overlay=0:0:format=auto{_enable(layer)}[v{i}]")
+        if layer.kind == "video":
+            parts.append(_video_overlay_chain(i, layer))
+            parts.append(
+                # shortest=1: el overlay va en bucle infinito; la salida acaba con el video principal.
+                f"[v{i - 1}][ov{i}]overlay=x={layer.x:.2f}-overlay_w/2:y={layer.y:.2f}-overlay_h/2"
+                f":format=auto:shortest=1{_enable(layer)}[v{i}]"
+            )
+        else:
+            parts.append(f"[v{i - 1}][{i}:v]overlay=0:0:format=auto{_enable(layer)}[v{i}]")
     parts.append(f"[v{len(layers)}]format=yuv420p[out]")
     return ";".join(parts)
+
+
+def _video_overlay_chain(i: int, layer: LayerInput) -> str:
+    """Prepara la entrada i (video superpuesto) como [ov{i}]: tamaño, opacidad, giro y desfase."""
+    chain = [f"fps=30,scale={_even(layer.width)}:{_even(layer.height)},setsar=1,format=rgba"]
+    if layer.opacity < 1:
+        chain.append(f"colorchannelmixer=aa={layer.opacity:.3f}")
+    if layer.rotation % 360:
+        a = math.radians(layer.rotation)  # rotate de FFmpeg: ángulo positivo = sentido horario, como Konva
+        chain.append(f"rotate={a:.6f}:ow=rotw({a:.6f}):oh=roth({a:.6f}):c=none")
+    start = layer.start or 0
+    chain.append(f"setpts=PTS-STARTPTS+{start:.3f}/TB")
+    return f"[{i}:v]{','.join(chain)}[ov{i}]"
 
 
 def build_command(video: Path, layers: list[LayerInput], out: Path, filter_graph: str) -> list[str]:
     cmd = [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(video)]
     for layer in layers:
+        if layer.kind == "video":
+            cmd += ["-stream_loop", "-1"]   # en bucle: el overlay termina cuando termina el video principal
         cmd += ["-i", str(layer.path)]
     cmd += [
         "-filter_complex", filter_graph,
@@ -228,6 +269,7 @@ async def render(
     transform: VideoTransform | None,
     layers: list[LayerInput],
     is_cancelled: Callable[[], Awaitable[bool]] | None = None,
+    show_video: bool = True,
 ) -> Path:
     if fmt not in FORMATS:
         raise RenderError("Formato no válido.")
@@ -236,6 +278,6 @@ async def render(
     if len(layers) > MAX_LAYERS:
         raise RenderError(f"Máximo {MAX_LAYERS} capas.")
     src = await asyncio.to_thread(probe_source, video)
-    graph = build_filter(fmt, background, src, transform or default_transform(fmt), layers)
+    graph = build_filter(fmt, background, src, transform or default_transform(fmt), layers, show_video)
     cmd = build_command(video, layers, out, graph)
     return await run_ffmpeg(cmd, out, timeout_for(src.duration), is_cancelled)

@@ -458,6 +458,76 @@ window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
 
 /* =====================================================================
+   11b. Crear un meme desde cero (abre el editor sin captions)
+   ===================================================================== */
+
+const SCRATCH_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const scratchButtons = [...document.querySelectorAll(".scratch__btn")];
+const scratchInput = $("scratch-input");
+let scratchBusy = false;
+
+function setScratchBusy(button) {
+  scratchBusy = !!button;
+  for (const b of scratchButtons) {
+    b.disabled = scratchBusy;
+    b.classList.toggle("is-busy", b === button);
+    b.setAttribute("aria-busy", String(b === button));
+  }
+}
+
+/**
+ * Prepara la base en el servidor y abre el editor en modo proyecto.
+ * Lienzo negro/blanco → /api/projects; imagen → /api/projects/image; clip .mp4 → /api/videos.
+ * No toca state.videoId: el video de la pantalla principal (si lo hay) sigue intacto.
+ */
+async function startScratch(kind, file, button) {
+  if (scratchBusy || state.uploading) return;
+  clearNotice();
+  setScratchBusy(button);
+  try {
+    let data;
+    let base;
+    if (kind === "black" || kind === "white") {
+      base = "color";
+      data = await api("/api/projects", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ base: "color", duration_s: 5 }),
+      });
+    } else if (file && SCRATCH_IMAGE_TYPES.includes(file.type)) {
+      base = "image";
+      const form = new FormData();
+      form.append("file", file);
+      form.append("duration_s", "5");
+      data = await api("/api/projects/image", { method: "POST", body: form });
+    } else if (isMp4(file)) {
+      base = "clip";
+      const form = new FormData();
+      form.append("file", file);
+      data = await api("/api/videos", { method: "POST", body: form });
+    } else {
+      throw new ApiError(415, "Elige un video .mp4 o una imagen PNG, JPG, WebP o GIF.");
+    }
+    await Editor.openProject({ videoId: data.video_id, videoUrl: data.video_url, base, color: kind }, button);
+  } catch (err) {
+    showNotice(err);
+  } finally {
+    setScratchBusy(null);
+    scratchInput.value = "";
+  }
+}
+
+for (const b of scratchButtons) {
+  b.addEventListener("click", () => {
+    if (b.dataset.base === "file") { if (!scratchBusy) scratchInput.click(); return; }
+    startScratch(b.dataset.base, null, b);
+  });
+}
+scratchInput.addEventListener("change", () => {
+  const button = scratchButtons.find((b) => b.dataset.base === "file");
+  startScratch("file", scratchInput.files && scratchInput.files[0], button);
+});
+
+/* =====================================================================
    12. Generar captions
    ===================================================================== */
 
